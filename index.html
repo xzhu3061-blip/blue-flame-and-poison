@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#140c16">
   <title>蓝焰与毒酒</title>
-  <link rel="stylesheet" href="style.css?v=opening-portrait">
-  <script src="game.js?v=opening-portrait" defer></script>
+  <link rel="stylesheet" href="style.css?v=lightweight">
+  <script src="game.js?v=lightweight" defer></script>
 </head>
 <body>
   <svg class="svg-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -52,7 +52,7 @@
         <div class="portrait-frame">
           <div class="portrait-motion">
             <div id="portrait-frames" class="portrait-frames">
-              <img id="portrait-png" class="portrait-png" data-expression="normal" src="assets/demon_normal.png" alt="" fetchpriority="high" decoding="async">
+              <img id="portrait-png" class="portrait-png" data-expression="normal" src="assets/demon_normal.webp" alt="" fetchpriority="high" decoding="async">
             </div>
             <!-- 角色差分共享绘制轮廓，CSS 分别控制表情和动作。 -->
             <svg id="portrait-svg" class="portrait-svg" viewBox="0 0 490 485" xmlns="http://www.w3.org/2000/svg" hidden>
@@ -127,9 +127,9 @@
                 <mask id="lips-drunk"><ellipse cx="619" cy="1107" rx="48" ry="21" transform="rotate(-24 619 1107)" fill="url(#lip-feather)"/></mask>
                 <mask id="lips-tipsy"><ellipse cx="575" cy="728" rx="52" ry="29" transform="rotate(-9 575 728)" fill="url(#lip-feather)"/></mask>
               </defs>
-              <g class="lips-yandere" mask="url(#lips-yandere)"><image href="assets/demon_yandere.png" width="1113" height="1490"/></g>
-              <g class="lips-drunk" mask="url(#lips-drunk)"><image href="assets/demon_drunk.png" width="1113" height="1490"/></g>
-              <g class="lips-tipsy" mask="url(#lips-tipsy)"><image href="assets/demon_tipsy.png" width="1113" height="1490"/></g>
+              <g class="lips-yandere" mask="url(#lips-yandere)"><image data-expression="yandere" width="1113" height="1490"/></g>
+              <g class="lips-drunk" mask="url(#lips-drunk)"><image data-expression="drunk" width="1113" height="1490"/></g>
+              <g class="lips-tipsy" mask="url(#lips-tipsy)"><image data-expression="tipsy" width="1113" height="1490"/></g>
             </svg>
           </div>
         </div>

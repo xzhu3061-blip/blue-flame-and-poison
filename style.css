@@ -236,7 +236,7 @@ h1, h2, p { margin: 0; }
 .bar-background {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, #170e1c25, #200d1b05 53%, #1c111a 93%), url("assets/hell-bar.png") center 41% / cover;
+  background: linear-gradient(180deg, #170e1c25, #200d1b05 53%, #1c111a 93%), url("assets/hell-bar.webp") center 41% / cover;
   filter: saturate(.81);
   transform: scale(1.014);
 }
@@ -248,7 +248,7 @@ h1, h2, p { margin: 0; }
   position: absolute;
   inset: -2%;
   pointer-events: none;
-  background: url("assets/hell-bar.png") center 41% / cover;
+  background: url("assets/hell-bar.webp") center 41% / cover;
   transform: translateX(calc(var(--daze) * 8px));
   filter: blur(2px) saturate(1.2);
   mix-blend-mode: screen;

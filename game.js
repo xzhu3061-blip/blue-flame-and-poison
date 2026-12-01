@@ -32,10 +32,10 @@
     charm: { name: "病娇魅惑话题", tip: "跳过对手的下一次行动", weight: 20 },
   };
   const MOODS = {
-    normal: { label: "优雅微笑", asset: "demon_normal.png" },
-    yandere: { label: "病娇黑化", asset: "demon_yandere.png" },
-    tipsy: { label: "脸红微醺", asset: "demon_tipsy.png" },
-    drunk: { label: "烂醉趴桌", asset: "demon_drunk.png" },
+    normal: { label: "优雅微笑", asset: "demon_normal.webp" },
+    yandere: { label: "病娇黑化", asset: "demon_yandere.webp" },
+    tipsy: { label: "脸红微醺", asset: "demon_tipsy.webp" },
+    drunk: { label: "烂醉趴桌", asset: "demon_drunk.webp" },
   };
 
   // 以后添加剧情事件时，可以给它单独的触发条件和台词池。
@@ -439,6 +439,7 @@
     let effectsGate;
     let noiseBuffer;
     let musicBuffer;
+    let musicLoading = false;
     let music;
     let musicMode = "match";
     let climaxOffset = 0;
@@ -454,7 +455,10 @@
     const climaxMusicLevel = .28;
 
     function decodeMatchMusic() {
-      if (typeof MATCH_MUSIC_MP3 !== "string") return;
+      if (typeof MATCH_MUSIC_MP3 !== "string") {
+        musicLoading = false;
+        return;
+      }
       const binary = atob(MATCH_MUSIC_MP3);
       const bytes = new Uint8Array(binary.length);
       for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
@@ -462,18 +466,22 @@
         musicBuffer = buffer;
         climaxOffset = findClimax(buffer);
         syncMusic();
-      }).catch(() => {});
+      }).catch(() => {}).finally(() => { musicLoading = false; });
     }
 
     function requestMatchMusic() {
+      if (!context || musicBuffer || musicLoading) return;
+      musicLoading = true;
       if (typeof MATCH_MUSIC_MP3 === "string") {
         decodeMatchMusic();
         return;
       }
-      // 首屏先加载舞台和立绘，配乐等玩家交互后再异步下载。
+      // 等首轮可以选杯后再下载配乐，避免和开场抢带宽。
       const script = document.createElement("script");
       script.src = "assets/clarity-loss-audio.js";
+      script.fetchPriority = "low";
       script.addEventListener("load", decodeMatchMusic, { once: true });
+      script.addEventListener("error", () => { musicLoading = false; script.remove(); }, { once: true });
       document.head.append(script);
     }
 
@@ -493,7 +501,7 @@
           noiseBuffer = context.createBuffer(1, context.sampleRate * 2, context.sampleRate);
           const data = noiseBuffer.getChannelData(0);
           for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-          requestMatchMusic();
+          if (musicStartAt !== null) requestMatchMusic();
         }
         if (context.state !== "running") context.resume().then(syncOutput).catch(() => {});
         else syncOutput();
@@ -666,6 +674,7 @@
     function startMusic(delayMs) {
       if (musicMode === "off" || musicStartAt !== null) return;
       musicStartAt = performance.now() + delayMs;
+      requestMatchMusic();
       syncMusic();
     }
 
@@ -740,7 +749,7 @@
       }
     }
 
-    return { unlock, play, startMusic, setMusicMode, setDaze, setMuted, stopHeart, setEffectsSilenced, speak, stopSpeech };
+    return { unlock, play, startMusic, requestMatchMusic, setMusicMode, setDaze, setMuted, stopHeart, setEffectsSilenced, speak, stopSpeech };
   };
 
   const View = (() => {
@@ -829,34 +838,51 @@
       if (!requested) image.src = "assets/" + path;
     }
 
-    // 独立图层预解码，眨眼时只交换已就绪的同构图帧。
+    // 首屏只请求基准立绘。差分与口型共用同一张图，按演出时机加载。
     const frames = {
       ...Object.fromEntries(Object.entries(MOODS).map(([mood, info]) => [mood, info.asset])),
-      blink: "demon_blink.png",
-      think: "demon_think.png",
+      blink: "demon_blink.webp",
+      think: "demon_think.webp",
     };
+    const lips = new Map([...byId("portrait-lips").querySelectorAll("image[data-expression]")]
+      .map(image => [image.dataset.expression, image]));
     let enemyExpression;
     let portraitPose;
-    for (const [mood, asset] of Object.entries(frames)) {
+    let handRequested = false;
+    for (const mood of Object.keys(frames)) {
       const image = mood === "normal" ? refs["portrait-png"] : new Image();
       if (mood !== "normal") {
         image.className = "portrait-png";
         image.dataset.expression = mood;
         image.alt = "";
         image.hidden = true;
-        image.fetchPriority = mood === "blink" ? "auto" : "low";
         refs["portrait-frames"].append(image);
       }
-      const entry = { image, ready: false, failed: false };
-      portraits.set(mood, entry);
-      loadArt(image, asset,
-        () => { entry.ready = true; refreshPortrait(); },
+      portraits.set(mood, { image, ready: false, failed: false, requested: false });
+    }
+
+    function requestPortrait(mood) {
+      const entry = portraits.get(mood);
+      if (entry.requested) return;
+      entry.requested = true;
+      loadArt(entry.image, frames[mood],
+        () => {
+          entry.ready = true;
+          lips.get(mood)?.setAttribute("href", entry.image.src);
+          refreshPortrait();
+        },
         () => { entry.failed = true; refreshPortrait(); });
     }
-    loadArt(refs["gesture-png"], "hand_glass.png", () => {
-      refs["gesture-png"].hidden = false;
-      refs["gesture-svg"].setAttribute("hidden", "");
-    });
+    requestPortrait("normal");
+
+    function requestHand() {
+      if (handRequested) return;
+      handRequested = true;
+      loadArt(refs["gesture-png"], "hand_glass.webp", () => {
+        refs["gesture-png"].hidden = false;
+        refs["gesture-svg"].setAttribute("hidden", "");
+      });
+    }
 
     function refreshPortrait() {
       const waitingAtBar = ["approach", "serve", "clink"].includes(game.dataset.intro);
@@ -888,6 +914,8 @@
       if (nextMood !== visualMood || nextPose !== portraitPose) endBlink();
       visualMood = nextMood;
       portraitPose = nextPose;
+      requestPortrait(visualMood);
+      if (portraitPose) requestPortrait(portraitPose);
       game.dataset.mood = visualMood;
       refreshPortrait();
     }
@@ -895,6 +923,7 @@
     function scheduleBlink() {
       setTimeout(() => {
         if (!document.hidden && !refs.rules.open && !refs.result.open && !game.dataset.intro && !game.dataset.shot && !game.dataset.ending && !game.dataset.enemyBeat && !pauseMotion.matches && visualMood === "normal") {
+          requestPortrait("blink");
           blinking = true;
           refreshPortrait();
           blinkEnd = setTimeout(endBlink, CONFIG.timing.blink);
@@ -1128,6 +1157,8 @@
       refs["entry-invite"].hidden = beat !== "door";
       refs["intro-skip"].hidden = !beat || beat === "door";
       if (beat === "approach") {
+        requestPortrait("blink");
+        requestHand();
         refs.gesture.dataset.target = "entry";
         refs.gesture.dataset.liquid = "empty";
         refs.gesture.removeAttribute("data-lit");
@@ -1143,6 +1174,7 @@
     }
 
     function prepareGesture(target, liquid, boosted) {
+      requestHand();
       clearTimeout(resetShot);
       clearDrift();
       endBlink();
@@ -1444,6 +1476,7 @@
       View.animateMove(order, state.cups, CONFIG.timing.shuffle - 65);
       Clock.wait(CONFIG.timing.shuffle, () => {
         enterTurn(turn);
+        if (fromEntrance) audio.requestMatchMusic();
         if (fromEntrance && Rules.active(state, "player") && document.activeElement === document.body) {
           View.glasses.querySelector(".cup:enabled")?.focus({ preventScroll: true });
         }
