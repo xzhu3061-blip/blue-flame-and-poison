@@ -453,6 +453,30 @@
     const matchMusicLevel = .145;
     const climaxMusicLevel = .28;
 
+    function decodeMatchMusic() {
+      if (typeof MATCH_MUSIC_MP3 !== "string") return;
+      const binary = atob(MATCH_MUSIC_MP3);
+      const bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+      context.decodeAudioData(bytes.buffer).then(buffer => {
+        musicBuffer = buffer;
+        climaxOffset = findClimax(buffer);
+        syncMusic();
+      }).catch(() => {});
+    }
+
+    function requestMatchMusic() {
+      if (typeof MATCH_MUSIC_MP3 === "string") {
+        decodeMatchMusic();
+        return;
+      }
+      // 首屏先加载舞台和立绘，配乐等玩家交互后再异步下载。
+      const script = document.createElement("script");
+      script.src = "assets/clarity-loss-audio.js";
+      script.addEventListener("load", decodeMatchMusic, { once: true });
+      document.head.append(script);
+    }
+
     function unlock() {
       if (muted) return;
       const Context = window.AudioContext || window.webkitAudioContext;
@@ -469,16 +493,7 @@
           noiseBuffer = context.createBuffer(1, context.sampleRate * 2, context.sampleRate);
           const data = noiseBuffer.getChannelData(0);
           for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-          if (typeof MATCH_MUSIC_MP3 === "string") {
-            const binary = atob(MATCH_MUSIC_MP3);
-            const bytes = new Uint8Array(binary.length);
-            for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
-            context.decodeAudioData(bytes.buffer).then(buffer => {
-              musicBuffer = buffer;
-              climaxOffset = findClimax(buffer);
-              syncMusic();
-            }).catch(() => {});
-          }
+          requestMatchMusic();
         }
         if (context.state !== "running") context.resume().then(syncOutput).catch(() => {});
         else syncOutput();
@@ -736,7 +751,7 @@
       "demon-mood", "demon-hp", "spirits", "waters", "remaining-spirits", "remaining-waters", "pour-live", "inventory-count", "selection",
       "action-hint", "drink-self", "drink-demon", "cheat", "cheat-state", "speaker",
       "line", "feedback", "intoxication", "rules", "rules-open", "result", "result-title", "result-line",
-      "result-round", "restart", "sound", "portrait-frames", "portrait-svg", "console",
+      "result-round", "restart", "sound", "portrait-frames", "portrait-png", "portrait-svg", "console",
       "ending-title", "ending-choices", "ending-leave", "ending-ignite", "ending-veil",
       "gesture", "gesture-png", "gesture-svg", "splash", "stage-camera", "drift-pointer",
       "entry-invite", "intro-start", "intro-skip", "entry-glass",
@@ -798,9 +813,20 @@
       byId(side + "-pips").append(...pips[side]);
     }
 
-    function loadArt(image, path, ready) {
-      image.addEventListener("load", () => image.decode ? image.decode().then(ready, ready) : ready(), { once: true });
-      image.src = "assets/" + path;
+    function loadArt(image, path, ready, failed = () => {}) {
+      const decode = () => {
+        if (image.decode) image.decode().then(ready, ready);
+        else queueMicrotask(ready);
+      };
+      const requested = image.hasAttribute("src");
+      if (requested && image.complete) {
+        if (image.naturalWidth) decode();
+        else queueMicrotask(failed);
+        return;
+      }
+      image.addEventListener("load", decode, { once: true });
+      image.addEventListener("error", failed, { once: true });
+      if (!requested) image.src = "assets/" + path;
     }
 
     // 独立图层预解码，眨眼时只交换已就绪的同构图帧。
@@ -812,16 +838,20 @@
     let enemyExpression;
     let portraitPose;
     for (const [mood, asset] of Object.entries(frames)) {
-      const image = new Image();
-      image.className = "portrait-png";
-      if (mood === "normal") image.id = "portrait-png";
-      image.dataset.expression = mood;
-      image.alt = "";
-      image.hidden = true;
-      const entry = { image, ready: false };
+      const image = mood === "normal" ? refs["portrait-png"] : new Image();
+      if (mood !== "normal") {
+        image.className = "portrait-png";
+        image.dataset.expression = mood;
+        image.alt = "";
+        image.hidden = true;
+        image.fetchPriority = mood === "blink" ? "auto" : "low";
+        refs["portrait-frames"].append(image);
+      }
+      const entry = { image, ready: false, failed: false };
       portraits.set(mood, entry);
-      refs["portrait-frames"].append(image);
-      loadArt(image, asset, () => { entry.ready = true; refreshPortrait(); });
+      loadArt(image, asset,
+        () => { entry.ready = true; refreshPortrait(); },
+        () => { entry.failed = true; refreshPortrait(); });
     }
     loadArt(refs["gesture-png"], "hand_glass.png", () => {
       refs["gesture-png"].hidden = false;
@@ -833,11 +863,14 @@
       const showBlink = (blinking || waitingAtBar) && visualMood === "normal";
       const closed = showBlink && portraits.get("blink").ready && portraits.get("normal").ready;
       const displayed = closed ? "blink" : portraits.get(portraitPose)?.ready ? portraitPose : visualMood;
-      const ready = portraits.get(displayed).ready;
-      for (const [mood, entry] of portraits) entry.image.hidden = !ready || mood !== displayed;
-      refs["portrait-svg"].toggleAttribute("hidden", ready);
-      game.toggleAttribute("data-lip-art", ready);
-      game.toggleAttribute("data-blink", showBlink && (closed || !ready));
+      const preferred = portraits.get(displayed);
+      const frame = preferred.ready ? preferred : portraits.get("normal");
+      // 差分未就绪时留在基准 PNG，开场始终用同一套立绘。
+      const useSvg = !game.dataset.intro && frame.failed;
+      for (const entry of portraits.values()) entry.image.hidden = entry !== frame || frame.failed;
+      refs["portrait-svg"].toggleAttribute("hidden", !useSvg);
+      game.toggleAttribute("data-lip-art", preferred.ready);
+      game.toggleAttribute("data-blink", showBlink && (closed || useSvg));
     }
 
     function endBlink() {

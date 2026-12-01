@@ -328,6 +328,7 @@ h1, h2, p { margin: 0; }
 }
 .portrait-frames, .portrait-png { position: absolute; inset: 0; }
 .portrait-png, .portrait-svg { display: block; width: 100%; height: 100%; object-fit: contain; object-position: center bottom; overflow: visible; }
+[data-intro] .portrait-svg { display: none; }
 .warm-cheek { opacity: .38; }
 .sleepy-eyes, .mouth-manic, .mouth-drunk, .blush-lines, .resting-arms { display: none; }
 .portrait-head { transform-box: fill-box; transform-origin: 53% 78%; }
