@@ -818,6 +818,7 @@ h1, h2, p { margin: 0; }
   -webkit-user-select: none;
 }
 .drink-self { background: linear-gradient(115deg, #d9bac6, #d5a6b4); color: #321e30; }
+.drink-hint { display: block; margin-top: 2px; font-size: 11px; font-weight: 500; }
 .drink-demon { background: linear-gradient(115deg, #884461, #70364e); color: #ffedf0; border-color: #c47791; }
 .drink:enabled:hover { filter: brightness(1.13); }
 .drink:disabled { opacity: .59; }

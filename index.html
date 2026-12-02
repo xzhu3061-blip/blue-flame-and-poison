@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#140c16">
   <title>蓝焰与毒酒</title>
-  <link rel="stylesheet" href="style.css?v=lightweight">
-  <script src="game.js?v=lightweight" defer></script>
+  <link rel="stylesheet" href="style.css?v=round-rules">
+  <script src="game.js?v=round-rules" defer></script>
 </head>
 <body>
   <svg class="svg-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -223,13 +223,16 @@
 
     <section id="console" class="console" aria-label="吧台操作">
       <div class="inventory">
-        <div class="console-heading"><h2>吧台道具</h2><span id="inventory-count">0 / 4</span></div>
+        <div class="console-heading"><h2>吧台道具</h2><span id="inventory-count">0 / 2</span></div>
         <div class="item-grid" id="items" role="group" aria-label="你的吧台道具"></div>
       </div>
       <div class="actions">
         <div class="console-heading"><h2 id="selection">选一杯酒</h2><span id="action-hint">按住按钮 1.2 秒干杯</span></div>
         <div class="drink-buttons">
-          <button class="drink drink-self" id="drink-self" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-cup"/></svg><span>自己喝下</span></button>
+          <button class="drink drink-self" id="drink-self" type="button" aria-labelledby="drink-self-label" aria-describedby="drink-self-hint" disabled>
+            <svg class="icon" aria-hidden="true"><use href="#i-cup"/></svg>
+            <span><span id="drink-self-label">自己喝下</span><small id="drink-self-hint" class="drink-hint">喝到气泡水可再行动</small></span>
+          </button>
           <button class="drink drink-demon" id="drink-demon" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-toast"/></svg><span>敬给恶魔</span></button>
         </div>
         <button class="cheat" id="cheat" type="button" aria-pressed="false" disabled><svg class="icon" aria-hidden="true"><use href="#i-swap"/></svg><span>醉汉出老千：强行换杯</span><small id="cheat-state">清醒值 ≤ 2 解锁</small></button>
@@ -250,9 +253,9 @@
     <div class="modal-heading"><h2 id="rules-title">酒局规则</h2><form method="dialog"><button class="icon-button" type="submit" aria-label="关闭规则" autofocus><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></form></div>
     <p>你和绯夜各有 5 点清醒值，谁先降到 0，谁就输掉整场酒局。</p>
     <ul class="rule-list">
-      <li>每轮倒 3 至 6 杯，公示烈酒与气泡水的数量后洗杯。酒况随开杯更新，喝空就开新一轮。</li>
+      <li>首轮倒 3 或 4 杯，之后每轮倒 3 至 6 杯。公示烈酒和气泡水的数量后洗杯，酒况随开杯更新，喝空就开新一轮。</li>
       <li>选一杯，按住「自己喝下」或「敬给恶魔」1.2 秒。烈酒扣 1 点，气泡水无伤。自己喝到气泡水可以继续行动。</li>
-      <li>每轮双方各补充 2 至 3 件道具，最多持有 4 件。使用道具后仍可干杯。</li>
+      <li>首轮不发道具，第二轮双方各拿 1 件调酒师嗅闻器。第三轮起，每轮各随机补 1 件，未使用的道具保留。每方最多持有 2 件不同的道具，满仓时不再补充。</li>
       <li>清醒值降到 2 或更低时，每轮可对调两杯未开杯一次。眼印表示绯夜闻过该杯。换杯会打乱她对这两杯的记忆，你的嗅闻结果和幽蓝鬼火仍随酒杯移动。</li>
     </ul>
     <dl class="rule-items">

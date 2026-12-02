@@ -8,9 +8,7 @@
     tipsyHp: 3,
     minCups: 3,
     maxCups: 6,
-    minRefill: 2,
-    maxRefill: 3,
-    maxItems: 4,
+    maxItems: 2,
     damage: 1,
     boostedDamage: 2,
     holdMs: 1200,
@@ -185,9 +183,8 @@
     }
 
     function drawItem(inventory, random) {
-      // 手上已有咖啡时，从其余道具按权重补满空位。
-      const hasCoffee = inventory.includes("coffee");
-      const pool = Object.entries(ITEMS).filter(([kind]) => kind !== "coffee" || !hasCoffee);
+      const pool = Object.entries(ITEMS).filter(([kind, item]) => item.weight > 0 && !inventory.includes(kind));
+      if (!pool.length) return null;
       let roll = random() * pool.reduce((total, [, item]) => total + item.weight, 0);
       for (const [kind, item] of pool) {
         if (roll < item.weight) return kind;
@@ -196,28 +193,35 @@
       return pool.at(-1)[0];
     }
 
-    function startRound(state, turn, random = Math.random) {
-      const first = state.round === 0;
-      const count = first ? 3 : int(CONFIG.minCups, CONFIG.maxCups, random);
-      const spirit = first ? 2 : int(1, count - 1, random);
-      state.round++;
-      state.turn = turn;
+    function refillItems(inventory, round, random) {
+      if (round < 2 || inventory.length >= CONFIG.maxItems) return;
+      const kind = round === 2 ? "sniff" : drawItem(inventory, random);
+      if (kind && !inventory.includes(kind)) inventory.push(kind);
+    }
+
+    function pourCups(state, random) {
+      const first = state.round === 1;
+      const count = first ? int(3, 4, random) : int(CONFIG.minCups, CONFIG.maxCups, random);
+      const spirit = first && count === 4 ? 2 : int(1, count - 1, random);
       state.mix = { spirit, water: count - spirit };
       state.cups = Array.from({ length: count }, (_, id) => ({
         id, type: id < spirit ? "spirit" : "water", open: false, boosted: false,
       }));
       // 倒酒时只公布总数，公开洗杯动画也没有可追踪的已知初始摆位。
       shuffle(state, random);
+    }
+
+    function startRound(state, turn, random = Math.random) {
+      state.round++;
+      state.turn = turn;
+      pourCups(state, random);
       state.selected = null;
       state.swapMode = false;
       state.swapFirst = null;
       state.cheated = false;
       for (const side of Object.values(state.sides)) {
         side.seen.clear();
-        const refill = int(CONFIG.minRefill, CONFIG.maxRefill, random);
-        for (let i = 0; i < refill && side.items.length < CONFIG.maxItems; i++) {
-          side.items.push(drawItem(side.items, random));
-        }
+        refillItems(side.items, state.round, random);
       }
     }
 
