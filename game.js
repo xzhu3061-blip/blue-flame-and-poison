@@ -406,48 +406,11 @@
     return notes;
   }
 
-  // 从已解码的曲子定位低频明显抬升的一拍，保留起音再切回高潮。
-  function findClimax(buffer) {
-    const samples = buffer.getChannelData(0);
-    const stride = Math.max(1, Math.floor(buffer.sampleRate / 1500));
-    const width = Math.round(buffer.sampleRate * .16 / stride);
-    const bass = [];
-    let low = 0;
-    let floor = 0;
-    let power = 0;
-    for (let offset = 0, count = 0; offset < samples.length; offset += stride) {
-      low += .42 * (samples[offset] - low);
-      floor += .14 * (low - floor);
-      power += (low - floor) ** 2;
-      if (++count < width) continue;
-      bass.push(Math.sqrt(power / width));
-      count = 0;
-      power = 0;
-    }
-    let best = Math.floor(bass.length / 4);
-    let bestScore = 0;
-    for (let index = Math.max(4, Math.floor(bass.length * .12)); index < bass.length - 19; index++) {
-      const before = (bass[index - 4] + bass[index - 3] + bass[index - 2] + bass[index - 1]) / 4;
-      const after = (bass[index] + bass[index + 1] + bass[index + 2]) / 3;
-      const score = (after - before) * Math.sqrt(after) * Math.min(1, bass[index] / (after || 1));
-      if (score <= bestScore) continue;
-      best = index;
-      bestScore = score;
-    }
-    return Math.max(0, best * width * stride / buffer.sampleRate - .055);
-  }
-
   const createAudio = () => {
     let context;
     let master;
     let effectsGate;
     let noiseBuffer;
-    let musicBuffer;
-    let musicLoading = false;
-    let music;
-    let musicMode = "match";
-    let climaxOffset = 0;
-    let musicStartAt = null;
     let ambient;
     let muted = false;
     let effectsSilenced = false;
@@ -455,40 +418,6 @@
     let pendingSpeech;
     const heartVoices = new Set();
     const dialogueVoices = new Set();
-    const matchMusicLevel = .145;
-    const climaxMusicLevel = .28;
-
-    function decodeMatchMusic() {
-      if (typeof MATCH_MUSIC_MP3 !== "string") {
-        musicLoading = false;
-        return;
-      }
-      const binary = atob(MATCH_MUSIC_MP3);
-      const bytes = new Uint8Array(binary.length);
-      for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
-      context.decodeAudioData(bytes.buffer).then(buffer => {
-        musicBuffer = buffer;
-        climaxOffset = findClimax(buffer);
-        syncMusic();
-      }).catch(() => {}).finally(() => { musicLoading = false; });
-    }
-
-    function requestMatchMusic() {
-      if (!context || musicBuffer || musicLoading) return;
-      musicLoading = true;
-      if (typeof MATCH_MUSIC_MP3 === "string") {
-        decodeMatchMusic();
-        return;
-      }
-      // 等首轮可以选杯后再下载配乐，避免和开场抢带宽。
-      const script = document.createElement("script");
-      script.src = "assets/clarity-loss-audio.js";
-      script.fetchPriority = "low";
-      script.addEventListener("load", decodeMatchMusic, { once: true });
-      script.addEventListener("error", () => { musicLoading = false; script.remove(); }, { once: true });
-      document.head.append(script);
-    }
-
     function unlock() {
       if (muted) return;
       const Context = window.AudioContext || window.webkitAudioContext;
@@ -505,7 +434,6 @@
           noiseBuffer = context.createBuffer(1, context.sampleRate * 2, context.sampleRate);
           const data = noiseBuffer.getChannelData(0);
           for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-          if (musicStartAt !== null) requestMatchMusic();
         }
         if (context.state !== "running") context.resume().then(syncOutput).catch(() => {});
         else syncOutput();
@@ -658,68 +586,6 @@
       stopVoices(dialogueVoices);
     }
 
-    function resetMusic(fade = .022) {
-      musicStartAt = null;
-      if (!music) return;
-      const { source, level, from } = music;
-      music = null;
-      const now = context.currentTime;
-      if (now < from) {
-        source.stop(now);
-      } else {
-        if (level.cancelAndHoldAtTime) level.cancelAndHoldAtTime(now);
-        else level.cancelScheduledValues(now);
-        level.setTargetAtTime(0, now, fade);
-        source.stop(now + fade * 4.6);
-      }
-    }
-
-    // 首次扣点只登记一次。解码晚到或当时静音，都复用同一个起播请求。
-    function startMusic(delayMs) {
-      if (musicMode === "off" || musicStartAt !== null) return;
-      musicStartAt = performance.now() + delayMs;
-      requestMatchMusic();
-      syncMusic();
-    }
-
-    function syncMusic() {
-      if (musicMode === "off" || musicStartAt === null || music || !musicBuffer || context.state !== "running") return;
-      const from = context.currentTime + Math.max(0, (musicStartAt - performance.now()) / 1000);
-      const climax = musicMode === "climax";
-      const source = context.createBufferSource();
-      const gain = context.createGain();
-      const filter = context.createBiquadFilter();
-      source.buffer = musicBuffer;
-      source.loop = true;
-      filter.type = climax ? "lowshelf" : "lowpass";
-      filter.frequency.value = climax ? 125 : musicMode === "muffled" ? 270 : context.sampleRate / 2;
-      filter.gain.value = climax ? 4 : 0;
-      source.connect(filter).connect(gain).connect(master);
-      const level = gain.gain;
-      level.value = 0;
-      level.setTargetAtTime(climax ? climaxMusicLevel : matchMusicLevel, from, climax ? .018 : .08);
-      music = { source, level, from, filter };
-      source.onended = () => {
-        source.disconnect();
-        filter.disconnect();
-        gain.disconnect();
-      };
-      source.start(from, climax ? climaxOffset : 0);
-    }
-
-    function setMusicMode(mode) {
-      musicMode = mode;
-      if (mode === "muffled") {
-        if (music) {
-          const now = context.currentTime;
-          music.filter.frequency.setTargetAtTime(270, now, .071);
-        } else startMusic(0);
-        return;
-      }
-      resetMusic(mode === "off" ? .008 : .022);
-      if (mode === "climax") startMusic(0);
-    }
-
     function flushSpeech() {
       if (!pendingSpeech || !context || context.state !== "running" || muted || effectsSilenced) return;
       const { notes, at } = pendingSpeech;
@@ -739,13 +605,11 @@
 
     function syncOutput() {
       syncDaze();
-      syncMusic();
       flushSpeech();
     }
 
     function setEffectsSilenced(value) {
       effectsSilenced = value;
-      // 饮用顿帧只暂停环境声和音效，配乐直达总音量。
       if (effectsGate) effectsGate.gain.setValueAtTime(value ? 0 : 1, context.currentTime);
       if (value) {
         stopHeart();
@@ -753,7 +617,7 @@
       }
     }
 
-    return { unlock, play, startMusic, requestMatchMusic, setMusicMode, setDaze, setMuted, stopHeart, setEffectsSilenced, speak, stopSpeech };
+    return { unlock, play, setDaze, setMuted, stopHeart, setEffectsSilenced, speak, stopSpeech };
   };
 
   const View = (() => {
@@ -1401,7 +1265,6 @@
     const timing = CONFIG.endingTiming;
     enemyCue = null;
     audio.stopSpeech();
-    audio.setMusicMode(victory ? "off" : "muffled");
     View.line("", "");
     View.showEnding(ending, "closeup");
     phase("ending");
@@ -1420,7 +1283,6 @@
         audio.play("endingFlame");
         Clock.wait(timing.raise, () => {
           View.showEnding(ending, "blackout");
-          audio.setMusicMode("off");
           Clock.wait(timing.blackout, () => finishEnding(ending));
         });
       }, 0);
@@ -1450,7 +1312,6 @@
     } else {
       View.showEnding(ending, "ignite");
       View.raiseEndingCup();
-      audio.setMusicMode("climax");
       audio.play("endingFlame");
       Clock.wait(timing.flare, () => speakEnding(ending, () => finishEnding(ending), 630));
     }
@@ -1480,7 +1341,6 @@
       View.animateMove(order, state.cups, CONFIG.timing.shuffle - 65);
       Clock.wait(CONFIG.timing.shuffle, () => {
         enterTurn(turn);
-        if (fromEntrance) audio.requestMatchMusic();
         if (fromEntrance && Rules.active(state, "player") && document.activeElement === document.body) {
           View.glasses.querySelector(".cup:enabled")?.focus({ preventScroll: true });
         }
@@ -1636,7 +1496,6 @@
       : result.extra ? " · " + who + "可继续行动" : " · 清醒值不变");
     // 字幕立即更新，短音等落杯声或饮用音效的重音过去再开始。
     const speechDelay = cinematic ? CONFIG.timing.glass + 215 : 320;
-    if (result.damage > 0 && !state.winner) audio.startMusic(speechDelay);
     if (result.type === "water") {
       say(from === "demon" && result.extra ? "enemySelfWater" : "water", speechDelay);
     } else if (!state.winner && to === "player") {
@@ -1864,7 +1723,6 @@
   function begin(withEntrance = false) {
     cancelHold();
     audio.stopSpeech();
-    audio.setMusicMode("match");
     audio.setEffectsSilenced(false);
     state = Rules.newMatch();
     entering = false;
